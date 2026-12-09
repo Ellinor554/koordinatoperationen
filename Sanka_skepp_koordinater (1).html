@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sänka skepp – Koordinatoperationen</title>
+<style>
+  :root{
+    --bg:#06121a; --panel:#0b1d28; --panel2:#0f2836; --line:#173847; --ink:#d9f3f0; --muted:#7fa6aa;
+    --radar:#3ef0c4; --hit:#ff7a3d; --bad:#ff5a5f; --gold:#f2c14e;
+    --mono: "Consolas","SFMono-Regular","Menlo","Courier New",monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{font-family:"Segoe UI",system-ui,-apple-system,sans-serif;color:var(--ink);background:
+      radial-gradient(ellipse at 50% -10%,#0f3040 0%,transparent 60%),var(--bg);min-height:100vh}
+  .wrap{max-width:1180px;margin:0 auto;padding:16px 18px 30px}
+  header{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  h1{font-family:var(--mono);font-size:1.35rem;letter-spacing:3px;margin:0;text-transform:uppercase}
+  h1 span{color:var(--radar)}
+  .spacer{flex:1}
+  .chip{font-family:var(--mono);font-size:.85rem;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:6px 10px;background:var(--panel)}
+  .chip b{color:var(--ink)}
+  .iconbtn{font-family:var(--mono);background:var(--panel);border:1px solid var(--line);color:var(--muted);border-radius:6px;padding:6px 10px;cursor:pointer;font-size:.85rem}
+  .btn{font-family:var(--mono);font-weight:bold;letter-spacing:1.5px;text-transform:uppercase;border:1px solid var(--radar);border-radius:6px;
+    padding:12px 22px;cursor:pointer;background:rgba(62,240,196,.12);color:var(--radar);font-size:1rem;transition:background .15s, transform .08s}
+  .btn:hover{background:rgba(62,240,196,.25)} .btn:active{transform:translateY(2px)}
+  .btn:disabled{opacity:.35;cursor:not-allowed}
+  .btn.fire{border-color:var(--hit);color:var(--hit);background:rgba(255,122,61,.12)}
+  .btn.fire:hover:not(:disabled){background:rgba(255,122,61,.25)}
+
+  .zones{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:14px 0}
+  .zone{font-family:var(--mono);font-size:.75rem;letter-spacing:1px;color:var(--muted);padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);text-transform:uppercase;position:relative;overflow:hidden}
+  .zone .bar{position:absolute;left:0;bottom:0;height:3px;background:var(--radar);width:0;transition:width .4s}
+  .zone.current{color:var(--ink);border-color:var(--radar)}
+  .zone.done{color:var(--radar)} .zone.done .bar{width:100%}
+
+  main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(310px,1fr);gap:18px;align-items:start}
+  @media (max-width:880px){main{grid-template-columns:1fr}}
+  .board{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px}
+  svg#grid{width:100%;height:auto;display:block;user-select:none;touch-action:manipulation}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px}
+  .lvl{font-family:var(--mono);color:var(--radar);letter-spacing:2px;text-transform:uppercase;font-size:.85rem}
+  .tasknum{font-family:var(--mono);color:var(--muted);font-size:.85rem;margin-top:4px}
+  .task{font-size:1.2rem;line-height:1.5;margin:16px 0}
+  .task b{color:var(--radar)}
+  .coord{font-family:var(--mono);font-size:1.6rem;font-weight:bold;color:var(--gold);white-space:nowrap}
+  .inputs{display:flex;align-items:flex-start;gap:6px;font-family:var(--mono);font-size:2rem;font-weight:bold;margin:8px 0 16px;flex-wrap:wrap}
+  .inputs input{width:78px;font:inherit;font-size:1.8rem;text-align:center;border-radius:6px;border:1px solid #2b5566;background:#04101a;color:var(--ink);padding:6px 4px;outline:none}
+  .inputs input:focus{border-color:var(--radar);box-shadow:0 0 0 2px rgba(62,240,196,.25)}
+  .inputs .lab{color:var(--radar);margin-right:4px;padding-top:6px}
+  .inputs .p{padding-top:6px}
+  .inputs .xy{font-size:.75rem;color:var(--muted);display:block;text-align:center;font-weight:normal}
+  .feedback{border-radius:6px;padding:12px 14px;margin-top:14px;font-size:1rem;line-height:1.45;display:none;border-left:4px solid}
+  .feedback.good{display:block;background:rgba(62,240,196,.08);border-color:var(--radar)}
+  .feedback.bad{display:block;background:rgba(255,90,95,.08);border-color:var(--bad)}
+  .feedback small{color:var(--muted)}
+
+  .fleet{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
+  .fleet h3{font-family:var(--mono);font-size:.8rem;letter-spacing:2px;color:var(--muted);margin:0 0 10px;text-transform:uppercase}
+  .ship{display:flex;align-items:center;gap:10px;margin:6px 0;font-family:var(--mono);font-size:.9rem}
+  .ship .nm{width:110px}
+  .ship .segs{display:flex;gap:4px}
+  .seg{width:18px;height:12px;border:1px solid #2b5566;border-radius:2px}
+  .seg.hit{background:var(--hit);border-color:var(--hit)}
+  .ship.sunk .nm{color:var(--muted);text-decoration:line-through}
+  .ship .tag{font-size:.7rem;color:var(--hit);letter-spacing:1px}
+  .rule{font-size:.88rem;color:var(--muted);border-top:1px solid var(--line);margin-top:16px;padding-top:12px;line-height:1.5}
+  .rule b{color:var(--ink)}
+
+  .shake{animation:shake .35s}
+  @keyframes shake{25%{transform:translateX(-6px)}50%{transform:translateX(6px)}75%{transform:translateX(-3px)}}
+
+  .overlay{position:fixed;inset:0;background:rgba(2,8,12,.86);display:flex;align-items:center;justify-content:center;z-index:10;padding:16px}
+  .overlay.hidden{display:none}
+  .card{background:var(--panel);border:1px solid #23505f;border-radius:10px;padding:30px 32px;max-width:640px;width:100%;box-shadow:0 0 50px rgba(62,240,196,.08)}
+  .card .kicker{font-family:var(--mono);color:var(--radar);letter-spacing:3px;font-size:.8rem;text-transform:uppercase}
+  .card h2{margin:6px 0 12px;font-size:1.7rem}
+  .card p{line-height:1.6;font-size:1.05rem;color:#bcd8d6}
+  .card input[type=text]{font:inherit;font-size:1.1rem;padding:10px 14px;border-radius:6px;border:1px solid #2b5566;background:#04101a;color:var(--ink);width:min(320px,100%);margin:6px 0 18px}
+  .howto{background:#071722;border:1px solid var(--line);border-radius:6px;padding:12px 18px;margin:14px 0;font-size:.98rem;line-height:1.6}
+  .howto li{margin:4px 0}
+  .result{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:18px 0}
+  @media (max-width:560px){.result{grid-template-columns:1fr 1fr}}
+  .result div{background:#071722;border:1px solid var(--line);border-radius:6px;padding:10px;font-family:var(--mono);font-size:.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:1px}
+  .result b{display:block;font-size:1.4rem;color:var(--ink);margin-top:4px;letter-spacing:0}
+  .rank{font-family:var(--mono);font-size:1.5rem;color:var(--gold);letter-spacing:3px;text-transform:uppercase;margin:6px 0}
+
+  /* SVG */
+  .sweep{transform-origin:300px 300px;animation:spin 6s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .blip{animation:blip 1.6s ease-out infinite;transform-box:fill-box;transform-origin:center}
+  @keyframes blip{0%{transform:scale(.4);opacity:1}100%{transform:scale(2.2);opacity:0}}
+  .lock{animation:lock .4s ease-in forwards;transform-box:fill-box;transform-origin:center}
+  @keyframes lock{from{transform:scale(3);opacity:0}to{transform:scale(1);opacity:1}}
+  .fade{animation:fade .8s ease-in forwards}
+  @keyframes fade{to{opacity:0}}
+  .flash{animation:flash .6s ease-out forwards;transform-box:fill-box;transform-origin:center}
+  @keyframes flash{0%{transform:scale(.3);opacity:1}100%{transform:scale(2.4);opacity:0}}
+  .ripple{animation:ripple 1s ease-out forwards;transform-box:fill-box;transform-origin:center}
+  @keyframes ripple{0%{transform:scale(.3);opacity:1}100%{transform:scale(2.6);opacity:0}}
+  .sinkin{animation:sinkin .7s ease-out forwards}
+  @keyframes sinkin{from{opacity:0}to{opacity:1}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Sänka skepp // <span>Koordinatoperationen</span></h1>
+    <div class="spacer"></div>
+    <div class="chip">Träffar <b id="sHits">0</b></div>
+    <div class="chip">Missar <b id="sMiss">0</b></div>
+    <button class="iconbtn" id="soundBtn">LJUD: PÅ</button>
+  </header>
+
+  <div class="zones" id="zones"></div>
+
+  <main>
+    <div class="board" id="board"><svg id="grid" viewBox="0 0 600 600" xmlns="http://www.w3.org/2000/svg"></svg></div>
+    <div class="panel">
+      <div class="lvl" id="lvlName"></div>
+      <div class="tasknum" id="taskNum"></div>
+      <div class="task" id="taskText"></div>
+      <div id="controls"></div>
+      <div class="feedback" id="feedback"></div>
+      <div class="fleet"><h3>Fiendens flotta i zonen</h3><div id="fleet"></div></div>
+      <div class="rule"><b>(x, y)</b> – x först (sidled: höger +, vänster −), sedan y (upp +, ner −). Utgå alltid från origo <b>(0, 0)</b>.</div>
+    </div>
+  </main>
+</div>
+
+<div class="overlay" id="startOv">
+  <div class="card">
+    <div class="kicker">Briefing</div>
+    <h2>Koordinatoperationen</h2>
+    <p>Fiendens flotta gömmer sig i fem zoner. Ditt jobb är att leda eldgivningen från kommandocentralen. Alla skepp i en zon måste sänkas innan du kan gå vidare till nästa.</p>
+    <div class="howto"><ul>
+      <li><b>Radarkontakt:</b> radarn visar en punkt. Ange koordinaterna så att kanonen vet var den ska skjuta.</li>
+      <li><b>Underrättelse:</b> du får koordinaterna. Klicka på rätt punkt i sjökortet och avfyra.</li>
+      <li>Fel koordinat ger en miss, och du får försöka igen tills det blir rätt.</li>
+    </ul></div>
+    <div style="font-family:var(--mono);font-size:.8rem;color:var(--muted);letter-spacing:1px">BEFÄLHAVARE</div>
+    <input type="text" id="pilotName" maxlength="24" placeholder="Ditt namn">
+    <div><button class="btn" id="startBtn">Påbörja operation</button></div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="lvlOv">
+  <div class="card">
+    <div class="kicker" id="lvlKicker"></div>
+    <h2 id="lvlTitle"></h2>
+    <p id="lvlText"></p>
+    <button class="btn" id="lvlBtn"></button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="endOv">
+  <div class="card">
+    <div class="kicker">Operation slutförd</div>
+    <h2 id="endTitle"></h2>
+    <p>Hela fiendens flotta är sänkt i alla fem zoner. Din grad baseras på hur få missar du gjorde:</p>
+    <div class="rank" id="endRank"></div>
+    <div class="result">
+      <div>Träffar<b id="rHits"></b></div>
+      <div>Missar<b id="rMiss"></b></div>
+      <div>Träffsäkerhet<b id="rAcc"></b></div>
+      <div>Tid<b id="rTime"></b></div>
+    </div>
+    <button class="btn" id="againBtn">Ny operation (nya positioner)</button>
+  </div>
+</div>
+
+<script>
+/* ---------- Sound ---------- */
+let soundOn=true,actx=null;
+function ac(){return actx=actx||new (window.AudioContext||window.webkitAudioContext)()}
+function tone(f,dur,type='sine',vol=.08,slide){if(!soundOn)return;try{const a=ac(),o=a.createOscillator(),g=a.createGain(),t=a.currentTime;
+  o.type=type;o.frequency.setValueAtTime(f,t);if(slide)o.frequency.exponentialRampToValueAtTime(slide,t+dur);
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(g);g.connect(a.destination);o.start(t);o.stop(t+dur)}catch(e){}}
+function noise(dur,vol=.15,freq=800){if(!soundOn)return;try{const a=ac(),n=a.sampleRate*dur,buf=a.createBuffer(1,n,a.sampleRate),d=buf.getChannelData(0);
+  for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*(1-i/n);const s=a.createBufferSource(),f=a.createBiquadFilter(),g=a.createGain();
+  s.buffer=buf;f.type='lowpass';f.frequency.value=freq;g.gain.value=vol;s.connect(f);f.connect(g);g.connect(a.destination);s.start()}catch(e){}}
+const sfx={fire:()=>tone(180,.25,'triangle',.08,60),hit:()=>{noise(.5,.25,500);tone(90,.4,'sine',.15,40)},
+  miss:()=>noise(.6,.12,2500),sunk:()=>{noise(1.1,.3,300);setTimeout(()=>tone(440,.12,'square',.03),500);setTimeout(()=>tone(660,.2,'square',.03),620)},
+  ping:()=>tone(1400,.35,'sine',.04,1300),click:()=>tone(900,.04,'square',.02)};
+document.getElementById('soundBtn').onclick=e=>{soundOn=!soundOn;e.target.textContent='LJUD: '+(soundOn?'PÅ':'AV')};
+
+/* ---------- Levels ---------- */
+const SHIPTYPES={2:'Patrullbåt',3:'Fregatt',4:'Kryssare'};
+const LEVELS=[
+  {name:'Zon 1 – Skärgården',mode:'read',range:'q1',ships:[2,3],
+   intro:'Första kvadranten, koordinater 0–10. Radarn visar var skeppen finns. <b>Läs av</b> varje kontakt och ange (x, y).'},
+  {name:'Zon 2 – Kustbandet',mode:'plot',range:'q1',ships:[2,3],
+   intro:'Nu har radarn slutat fungera, men underrättelsetjänsten skickar koordinater. <b>Klicka på rätt punkt</b> i sjökortet och avfyra.'},
+  {name:'Zon 3 – Öppet hav',mode:'read',range:'all',ships:[3,3],
+   intro:'Sjökortet har vuxit till fyra kvadranter (−10 till 10). Till vänster om y-axeln är x negativt, och under x-axeln är y negativt. Läs av kontakterna.'},
+  {name:'Zon 4 – Dimbanken',mode:'plot',range:'all',ships:[2,4],
+   intro:'Det är tjock dimma och radarn är ur funktion. Underrättelsen anger koordinater i alla fyra kvadranterna. <b>Håll koll på tecknen!</b>'},
+  {name:'Zon 5 – Huvudflottan',mode:'mixed',range:'all',ships:[2,3,3],
+   intro:'Det här är den sista och största zonen. Ibland visar radarn en kontakt och ibland kommer koordinaterna från underrättelsen. Sänk hela huvudflottan för att slutföra operationen.'}
+];
+const LETTERS='ABCDEFGHIJKL';
+
+/* ---------- Helpers ---------- */
+const $=id=>document.getElementById(id);
+const rnd=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+const fmt=n=>n<0?'−'+Math.abs(n):''+n;
+function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+
+/* ---------- Fleet generation ---------- */
+function placeShips(range,lens){
+  for(let attempt=0;attempt<500;attempt++){
+    const ships=[],occ=new Set();let ok=true;
+    const quads=shuffle([[1,1],[-1,1],[-1,-1],[1,-1]]);
+    lens.forEach((L,si)=>{ if(!ok)return;
+      let placed=false;
+      for(let t=0;t<300&&!placed;t++){
+        const hor=Math.random()<.5;let x0,y0;
+        if(range==='q1'){x0=rnd(1,hor?10-L+1:10);y0=rnd(1,hor?10:10-L+1);}
+        else{const q=quads[si%4];
+          x0=q[0]>0?rnd(1,hor?10-L+1:10):rnd(-10,hor?-L:-1);
+          y0=q[1]>0?rnd(1,hor?10:10-L+1):rnd(-10,hor?-1:-L);
+          if(Math.random()<.2){ if(hor) y0=0; else x0=0; } // ship on an axis
+        }
+        const pts=[];for(let k=0;k<L;k++)pts.push(hor?{x:x0+k,y:y0}:{x:x0,y:y0+k});
+        if(pts.some(p=>[-1,0,1].some(dx=>[-1,0,1].some(dy=>occ.has((p.x+dx)+','+(p.y+dy))))))continue;
+        if(pts.every(p=>p.x===p.y))continue;
+        pts.forEach(p=>occ.add(p.x+','+p.y));
+        ships.push({len:L,hor,pts:pts.map(p=>({...p,hit:false})),name:SHIPTYPES[L],sunk:false});placed=true;
+      }
+      if(!placed)ok=false;
+    });
+    if(ok)return ships;
+  }
+}
+function buildTasks(ships,mode){
+  let tasks=[];ships.forEach((s,si)=>s.pts.forEach((p,pi)=>tasks.push({si,pi,x:p.x,y:p.y})));
+  // shuffle but avoid two segments of same ship in a row when possible, and put x===y points late
+  tasks=shuffle(tasks);
+  for(let i=1;i<tasks.length;i++){if(tasks[i].si===tasks[i-1].si){const j=tasks.findIndex((t,k)=>k>i&&t.si!==tasks[i-1].si);if(j>0)[tasks[i],tasks[j]]=[tasks[j],tasks[i]]}}
+  tasks.forEach((t,i)=>{t.letter=LETTERS[i];t.mode=mode==='mixed'?(i%2?'plot':'read'):mode});
+  return tasks;
+}
+
+/* ---------- State ---------- */
+let st={name:''};
+function newGame(){
+  st={name:st.name,lvl:0,task:0,miss:0,hits:0,attempts:0,tries:0,busy:false,start:Date.now(),sel:null,
+      levels:LEVELS.map(L=>{const ships=placeShips(L.range,L.ships);return {ships,tasks:buildTasks(ships,L.mode)}})};
+  renderZones();updateStats();
+}
+const curL=()=>st.levels[st.lvl], cur=()=>curL().tasks[st.task];
+
+function renderZones(){
+  $('zones').innerHTML=LEVELS.map((L,i)=>{
+    const cls=i<st.lvl?'done':i===st.lvl?'current':'';
+    const pct=i===st.lvl&&st.levels?Math.round(st.task/curL().tasks.length*100):0;
+    return `<div class="zone ${cls}">Zon ${i+1}<div class="bar" style="${i===st.lvl?'width:'+pct+'%':''}"></div></div>`}).join('');
+}
+function renderFleet(){
+  $('fleet').innerHTML=curL().ships.map(s=>`<div class="ship ${s.sunk?'sunk':''}"><span class="nm">${s.name}</span>
+    <span class="segs">${s.pts.map(p=>`<span class="seg ${p.hit?'hit':''}"></span>`).join('')}</span>${s.sunk?'<span class="tag">SÄNKT</span>':''}</div>`).join('');
+}
+function updateStats(){$('sHits').textContent=st.hits||0;$('sMiss').textContent=st.miss||0}
+
+/* ---------- Grid ---------- */
+const svg=$('grid'),NS='http://www.w3.org/2000/svg',PAD=50,SIZE=500;let C={min:0,max:10,step:1},layers={};
+function el(tag,attrs,parent=svg){const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);parent.appendChild(e);return e}
+const sx=x=>PAD+(x-C.min)/(C.max-C.min)*SIZE, sy=y=>PAD+SIZE-(y-C.min)/(C.max-C.min)*SIZE;
+function drawGrid(range){
+  svg.innerHTML='';C=range==='q1'?{min:0,max:10,step:1}:{min:-10,max:10,step:2};
+  el('defs',{}).innerHTML=`
+    <radialGradient id="sea" cx="50%" cy="50%" r="70%"><stop offset="0" stop-color="#0a2a36"/><stop offset="1" stop-color="#04131b"/></radialGradient>
+    <linearGradient id="sw" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3ef0c4" stop-opacity="0"/><stop offset="1" stop-color="#3ef0c4" stop-opacity=".22"/></linearGradient>
+    <clipPath id="clip"><rect x="${PAD}" y="${PAD}" width="${SIZE}" height="${SIZE}"/></clipPath>
+    <filter id="glow"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <marker id="arr" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9fd9cf"/></marker>`;
+  el('rect',{x:PAD,y:PAD,width:SIZE,height:SIZE,fill:'url(#sea)'});
+  const sweepG=el('g',{'clip-path':'url(#clip)'});
+  el('path',{d:'M300 300 L700 300 A400 400 0 0 0 646 100 Z',fill:'url(#sw)',class:'sweep'},sweepG);
+  for(let v=C.min;v<=C.max;v++){
+    el('line',{x1:sx(v),y1:sy(C.min),x2:sx(v),y2:sy(C.max),stroke:'#14404c','stroke-width':1});
+    el('line',{x1:sx(C.min),y1:sy(v),x2:sx(C.max),y2:sy(v),stroke:'#14404c','stroke-width':1});
+  }
+  el('rect',{x:PAD,y:PAD,width:SIZE,height:SIZE,fill:'none',stroke:'#1f5a68','stroke-width':1.5});
+  const ax0=sx(0),ay0=sy(0),q1=range==='q1';
+  el('line',{x1:q1?ax0:sx(C.min)-10,y1:ay0,x2:sx(C.max)+22,y2:ay0,stroke:'#9fd9cf','stroke-width':2,'marker-end':'url(#arr)'});
+  el('line',{x1:ax0,y1:q1?ay0:sy(C.min)+10,x2:ax0,y2:sy(C.max)-22,stroke:'#9fd9cf','stroke-width':2,'marker-end':'url(#arr)'});
+  const t=(x,y,s,o={})=>{const e=el('text',Object.assign({x,y,fill:'#9fd9cf','font-size':14,'text-anchor':'middle','font-family':'Consolas, Menlo, monospace'},o));e.textContent=s};
+  t(sx(C.max)+24,ay0-10,'x',{'font-size':18,'font-weight':'bold',fill:'#3ef0c4'});
+  t(ax0+16,sy(C.max)-12,'y',{'font-size':18,'font-weight':'bold',fill:'#3ef0c4'});
+  for(let v=C.min;v<=C.max;v+=C.step){if(v===0)continue;
+    el('line',{x1:sx(v),y1:ay0-5,x2:sx(v),y2:ay0+5,stroke:'#9fd9cf','stroke-width':2});
+    el('line',{x1:ax0-5,y1:sy(v),x2:ax0+5,y2:sy(v),stroke:'#9fd9cf','stroke-width':2});
+    t(sx(v),ay0+21,fmt(v));t(ax0-9,sy(v)+5,fmt(v),{'text-anchor':'end'});}
+  t(ax0-9,ay0+19,'0',{'text-anchor':'end'});
+  ['help','wrecks','marks','target','fx','hover'].forEach(k=>layers[k]=el('g',{}));
+}
+function drawShip(s){
+  const xs=s.pts.map(p=>sx(p.x)),ys=s.pts.map(p=>sy(p.y));
+  const cx=(Math.min(...xs)+Math.max(...xs))/2,cy=(Math.min(...ys)+Math.max(...ys))/2;
+  const half=(s.len-1)*SIZE/(C.max-C.min)/2+16;
+  const g=el('g',{transform:`translate(${cx},${cy}) rotate(${s.hor?0:-90})`,class:'sinkin'},layers.wrecks);
+  el('path',{d:`M${-half} -7 L${half-10} -7 L${half+4} 0 L${half-10} 7 L${-half} 7 Z`,fill:'#3b4b52',stroke:'#ff7a3d','stroke-width':1.5,opacity:.85},g);
+  el('rect',{x:-half*0.35,y:-4,width:half*0.6,height:8,rx:1.5,fill:'#55666d'},g);
+}
+
+/* ---------- Flow ---------- */
+function showLevelIntro(){
+  const L=LEVELS[st.lvl];
+  $('lvlKicker').textContent=`Zon ${st.lvl+1} av 5`;$('lvlTitle').textContent=L.name.split('– ')[1];
+  $('lvlText').innerHTML=L.intro+`<br><br><span style="font-family:var(--mono);color:var(--muted)">Fiendeskepp i zonen: ${L.ships.map(n=>SHIPTYPES[n]+' ('+n+')').join(', ')}</span>`;
+  $('lvlBtn').textContent='Gå in i zonen';
+  $('lvlBtn').onclick=()=>{$('lvlOv').classList.add('hidden');startLevel()};
+  $('lvlOv').classList.remove('hidden');
+}
+function startLevel(){st.task=0;drawGrid(LEVELS[st.lvl].range);renderZones();loadTask()}
+function loadTask(){
+  const p=cur(),L=LEVELS[st.lvl];st.tries=0;st.sel=null;st.busy=false;
+  ['target','help','hover'].forEach(k=>layers[k].innerHTML='');
+  $('lvlName').textContent=L.name;$('taskNum').textContent=`Mål ${st.task+1} av ${curL().tasks.length}`;
+  $('feedback').className='feedback';
+  renderFleet();renderZones();
+  const c=$('controls');
+  if(p.mode==='read'){
+    const g=el('g',{transform:`translate(${sx(p.x)},${sy(p.y)})`},layers.target);
+    el('circle',{r:9,fill:'none',stroke:'#3ef0c4','stroke-width':2,class:'blip'},g);
+    el('circle',{r:5.5,fill:'#3ef0c4',filter:'url(#glow)'},g);
+    const tx=el('text',{x:10,y:-10,fill:'#3ef0c4','font-size':17,'font-weight':'bold','font-family':'Consolas, Menlo, monospace'},g);tx.textContent=p.letter;
+    sfx.ping();
+    $('taskText').innerHTML=`<b>Radarkontakt ${p.letter}.</b> Ange kontaktens koordinater till kanonbesättningen.`;
+    c.innerHTML=`<div class="inputs"><span class="lab">${p.letter}:</span><span class="p">(</span><label><input id="inX" type="text" autocomplete="off"><span class="xy">x</span></label><span class="p">,</span>
+      <label><input id="inY" type="text" autocomplete="off"><span class="xy">y</span></label><span class="p">)</span></div>
+      <button class="btn fire" id="fireBtn">Avfyra</button>`;
+    $('fireBtn').onclick=submitRead;
+    ['inX','inY'].forEach(id=>$(id).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();(id==='inX'&&$('inY').value==='')?$('inY').focus():submitRead()}}));
+    setTimeout(()=>$('inX').focus(),50);
+  }else{
+    $('taskText').innerHTML=`<b>Underrättelse ${p.letter}:</b> ett fiendeskepp har siktats vid<br><span class="coord">(${fmt(p.x)}, ${fmt(p.y)})</span><br>Klicka på punkten i sjökortet för att sikta.`;
+    c.innerHTML=`<button class="btn fire" id="fireBtn" disabled>Avfyra</button>`;
+    $('fireBtn').onclick=submitPlot;
+  }
+}
+
+/* ---------- Plot interaction ---------- */
+function svgPoint(e){const pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;return pt.matrixTransform(svg.getScreenCTM().inverse())}
+function toGrid(p){if(p.x<PAD-15||p.x>PAD+SIZE+15||p.y<PAD-15||p.y>PAD+SIZE+15)return null;
+  const gx=Math.round(C.min+(p.x-PAD)/SIZE*(C.max-C.min)),gy=Math.round(C.min+(PAD+SIZE-p.y)/SIZE*(C.max-C.min));
+  return {x:Math.max(C.min,Math.min(C.max,gx)),y:Math.max(C.min,Math.min(C.max,gy))}}
+const plotActive=()=>st.levels&&!st.busy&&cur()&&cur().mode==='plot'&&$('lvlOv').classList.contains('hidden');
+function reticle(x,y,color,parent,cls){const g=el('g',{transform:`translate(${x},${y})`},parent);const i=el('g',cls?{class:cls}:{},g);
+  i.innerHTML=`<circle r="12" fill="none" stroke="${color}" stroke-width="2"/><path d="M-20 0H-7M7 0H20M0 -20V-7M0 7V20" stroke="${color}" stroke-width="2"/>`;return g}
+svg.addEventListener('mousemove',e=>{if(!plotActive())return;const g=toGrid(svgPoint(e));layers.hover.querySelectorAll('.hov').forEach(n=>n.remove());
+  if(g)el('circle',{class:'hov',cx:sx(g.x),cy:sy(g.y),r:8,fill:'none',stroke:'#3ef0c4','stroke-width':1.5,opacity:.6},layers.hover)});
+svg.addEventListener('click',e=>{if(!plotActive())return;const g=toGrid(svgPoint(e));if(!g)return;st.sel=g;layers.hover.innerHTML='';
+  reticle(sx(g.x),sy(g.y),'#f2c14e',layers.hover);sfx.click();$('fireBtn').disabled=false});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&plotActive()&&st.sel)submitPlot()});
+
+/* ---------- Checking ---------- */
+function parseNum(s){s=(s||'').trim().replace(/[−–—]/g,'-').replace(/\s/g,'');return /^[-+]?\d+$/.test(s)?parseInt(s,10):null}
+function submitRead(){if(st.busy)return;const x=parseNum($('inX').value),y=parseNum($('inY').value);
+  if(x===null||y===null){showFb('bad','Skriv ett heltal i både <b>x</b>-rutan och <b>y</b>-rutan.');return}check(x,y)}
+function submitPlot(){if(st.busy||!st.sel)return;check(st.sel.x,st.sel.y)}
+function hint(ax,ay,tx,ty){
+  if(ax===ty&&ay===tx)return 'Du har <b>bytt plats på x och y</b>. x (sidled) skrivs alltid först, y (upp/ner) sedan.';
+  if(ax===-tx&&ay===-ty)return 'Rätt avstånd, men <b>båda tecknen är fel</b>. Ligger målet till höger (+) eller vänster (−)? Ovanför (+) eller under (−)?';
+  if(ax===-tx&&ay===ty)return '<b>y stämmer</b>, men x har fel tecken. Till vänster om y-axeln är x negativt.';
+  if(ay===-ty&&ax===tx)return '<b>x stämmer</b>, men y har fel tecken. Under x-axeln är y negativt.';
+  if(ax===tx)return '<b>x stämmer.</b> Kontrollera y: räkna upp eller ner från x-axeln.';
+  if(ay===ty)return '<b>y stämmer.</b> Kontrollera x: räkna åt höger eller vänster från y-axeln.';
+  return 'Börja i origo (0, 0). Gå först i sidled till x-värdet, sedan upp eller ner till y-värdet.';
+}
+function check(x,y){
+  const p=cur();st.busy=true;st.attempts++;
+  const cx=Math.max(C.min,Math.min(C.max,x)),cy=Math.max(C.min,Math.min(C.max,y));
+  const X=sx(cx),Y=sy(cy),hit=x===p.x&&y===p.y;
+  layers.hover.innerHTML='';sfx.fire();
+  reticle(X,Y,hit?'#ff7a3d':'#ff5a5f',layers.fx,'lock');
+  if(p.mode==='plot')$('fireBtn').disabled=true;
+  setTimeout(()=>{
+    layers.fx.innerHTML='';
+    if(hit){
+      const ship=curL().ships[p.si];ship.pts[p.pi].hit=true;st.hits++;
+      layers.target.innerHTML='';layers.help.innerHTML='';
+      el('circle',{cx:X,cy:Y,r:10,fill:'#ff7a3d',class:'flash'},layers.fx);
+      const m=el('g',{transform:`translate(${X},${Y})`},layers.marks);
+      el('circle',{r:7,fill:'#ff7a3d',filter:'url(#glow)'},m);el('path',{d:'M-4 -4L4 4M4 -4L-4 4',stroke:'#2a0d00','stroke-width':2},m);
+      const sunk=ship.pts.every(q=>q.hit);
+      if(sunk){ship.sunk=true;drawShip(ship);sfx.sunk();
+        showFb('good',`<b>Träff på (${fmt(p.x)}, ${fmt(p.y)}).</b> ${ship.name}en är <b>sänkt!</b>`);}
+      else{sfx.hit();showFb('good',`<b>Träff på (${fmt(p.x)}, ${fmt(p.y)}).</b> Skeppet är skadat men flyter fortfarande.`);}
+      renderFleet();updateStats();
+      setTimeout(next,sunk?1900:1400);
+    }else{
+      st.miss++;st.tries++;sfx.miss();
+      const r=el('g',{transform:`translate(${X},${Y})`},layers.fx);
+      el('circle',{r:9,fill:'none',stroke:'#d9f3f0','stroke-width':2,class:'ripple'},r);
+      el('circle',{r:5,fill:'none',stroke:'#d9f3f0','stroke-width':1.5,class:'ripple',style:'animation-delay:.15s'},r);
+      setTimeout(()=>r.remove(),1300);
+      $('board').classList.remove('shake');void $('board').offsetWidth;$('board').classList.add('shake');
+      const out=(x<C.min||x>C.max||y<C.min||y>C.max);
+      const lead=out?`<b>Miss.</b> (${fmt(x)}, ${fmt(y)}) ligger utanför sjökortet.`:
+        p.mode==='read'?`<b>Miss.</b> Skottet landade på (${fmt(x)}, ${fmt(y)}). Där finns bara vatten.`:'<b>Miss.</b> Bara vatten där.';
+      showFb('bad',lead+' '+hint(x,y,p.x,p.y));
+      giveHelp(p);updateStats();st.busy=false;st.sel=null;
+      if(p.mode==='read'){$('inX').select();$('inX').focus()}
+    }
+  },450);
+}
+function giveHelp(p){
+  layers.help.innerHTML='';
+  const d={stroke:'#f2c14e','stroke-width':1.8,'stroke-dasharray':'6 5',opacity:.8};
+  if(p.mode==='read'&&st.tries>=2){
+    el('line',Object.assign({x1:sx(p.x),y1:sy(p.y),x2:sx(p.x),y2:sy(0)},d),layers.help);
+    el('line',Object.assign({x1:sx(p.x),y1:sy(p.y),x2:sx(0),y2:sy(p.y)},d),layers.help);
+    $('feedback').innerHTML+='<br><small>Hjälplinjer visar vägen till axlarna.</small>';
+  }
+  if(p.mode==='plot'&&st.tries>=2){
+    el('line',Object.assign({x1:sx(p.x),y1:sy(C.min),x2:sx(p.x),y2:sy(C.max)},d),layers.help);
+    $('feedback').innerHTML+=`<br><small>Den gula linjen markerar x = ${fmt(p.x)}.</small>`;
+  }
+  if(p.mode==='plot'&&st.tries>=4)el('line',Object.assign({x1:sx(C.min),y1:sy(p.y),x2:sx(C.max),y2:sy(p.y)},d),layers.help);
+}
+function showFb(type,html){const f=$('feedback');f.className='feedback '+type;f.innerHTML=html}
+function next(){
+  st.task++;
+  if(st.task<curL().tasks.length){loadTask();return}
+  st.lvl++;renderZones();
+  if(st.lvl>=LEVELS.length){finish();return}
+  $('lvlKicker').textContent='Zon rensad';$('lvlTitle').textContent=LEVELS[st.lvl-1].name.split('– ')[1]+' är säkrad';
+  $('lvlText').innerHTML=`Alla fiendeskepp i zonen är sänkta${st.name?', '+escapeHtml(st.name):''}. Flottan förflyttar sig vidare till <b>${LEVELS[st.lvl].name}</b>.`;
+  $('lvlBtn').textContent='Vidare';$('lvlBtn').onclick=()=>{showLevelIntro()};
+  $('lvlOv').classList.remove('hidden');
+}
+function finish(){
+  const secs=Math.round((Date.now()-st.start)/1000),acc=Math.round(st.hits/st.attempts*100);
+  $('endTitle').textContent='Bra jobbat'+(st.name?', '+st.name:'')+'!';
+  $('endRank').textContent=st.miss<=2?'Amiral':st.miss<=6?'Kommendör':st.miss<=12?'Kapten':'Löjtnant';
+  $('rHits').textContent=st.hits;$('rMiss').textContent=st.miss;$('rAcc').textContent=acc+' %';
+  $('rTime').textContent=Math.floor(secs/60)+':'+String(secs%60).padStart(2,'0');
+  $('endOv').classList.remove('hidden');
+}
+
+/* ---------- Start ---------- */
+$('startBtn').onclick=()=>{st.name=$('pilotName').value.trim();$('startOv').classList.add('hidden');newGame();showLevelIntro()};
+$('pilotName').addEventListener('keydown',e=>{if(e.key==='Enter')$('startBtn').click()});
+$('againBtn').onclick=()=>{$('endOv').classList.add('hidden');newGame();showLevelIntro()};
+drawGrid('q1');renderZones();
+</script>
+</body>
+</html>
