@@ -29,7 +29,7 @@
   .btn.fire{border-color:var(--hit);color:var(--hit);background:rgba(255,122,61,.12)}
   .btn.fire:hover:not(:disabled){background:rgba(255,122,61,.25)}
 
-  .zones{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:14px 0}
+  .zones{display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:6px;margin:14px 0}
   .zone{font-family:var(--mono);font-size:.75rem;letter-spacing:1px;color:var(--muted);padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);text-transform:uppercase;position:relative;overflow:hidden}
   .zone .bar{position:absolute;left:0;bottom:0;height:3px;background:var(--radar);width:0;transition:width .4s}
   .zone.current{color:var(--ink);border-color:var(--radar)}
@@ -158,7 +158,7 @@
   <div class="card">
     <div class="kicker">Operation slutförd</div>
     <h2 id="endTitle"></h2>
-    <p>Hela fiendens flotta är sänkt i alla fem zoner. Din grad baseras på hur få missar du gjorde:</p>
+    <p>Hela fiendens flotta är sänkt i alla zoner. Din grad baseras på hur få missar du gjorde:</p>
     <div class="rank" id="endRank"></div>
     <div class="result">
       <div>Träffar<b id="rHits"></b></div>
@@ -197,7 +197,11 @@ const LEVELS=[
   {name:'Zon 4 – Dimbanken',mode:'plot',range:'all',ships:[2,4],
    intro:'Det är tjock dimma och radarn är ur funktion. Underrättelsen anger koordinater i alla fyra kvadranterna. <b>Håll koll på tecknen!</b>'},
   {name:'Zon 5 – Huvudflottan',mode:'mixed',range:'all',ships:[2,3,3],
-   intro:'Det här är den sista och största zonen. Ibland visar radarn en kontakt och ibland kommer koordinaterna från underrättelsen. Sänk hela huvudflottan för att slutföra operationen.'}
+   intro:'Det här är den sista och största zonen. Ibland visar radarn en kontakt och ibland kommer koordinaterna från underrättelsen. Sänk hela huvudflottan för att slutföra operationen.'},
+  {name:'Zon 6 – Propellermönstret',mode:'prop-read',range:'q1',ships:[2,3,4],
+   intro:'Spioner har avslöjat att fiendeskeppens positioner följer ett proportionellt mönster (y = k × x). En känd referenspunkt visas i sjökortet. Regeln anges i varje uppdrag – <b>beräkna</b> y-koordinaten och avfyra.'},
+  {name:'Zon 7 – Underrättelsekoden',mode:'prop-plot',range:'q1',ships:[2,3,4],
+   intro:'Regeln är nu krypterad. En känd position visas i sjökortet – <b>räkna ut</b> k (k = y ÷ x) och <b>klicka</b> på rätt koordinat för det angivna x-värdet.'}
 ];
 const LETTERS='ABCDEFGHIJKL';
 
@@ -243,11 +247,54 @@ function buildTasks(ships,mode){
   return tasks;
 }
 
+/* ---------- Proportional fleet generation ---------- */
+function placePropShips(lens){
+  for(let attempt=0;attempt<300;attempt++){
+    const ships=[],occ=new Set();let ok=true;
+    lens.forEach(L=>{
+      if(!ok)return;
+      let placed=false;
+      for(let t=0;t<150&&!placed;t++){
+        const kPool=[1,2,3,4].filter(k=>Math.floor(10/k)>=L+1);
+        if(!kPool.length){ok=false;return}
+        const k=kPool[Math.floor(Math.random()*kPool.length)];
+        const maxX=Math.floor(10/k);
+        const x0=rnd(1,maxX-L);
+        const pts=[];let col=false;
+        for(let i=0;i<L;i++){
+          const x=x0+i,y=k*(x0+i);
+          if(occ.has(x+','+y)){col=true;break}
+          pts.push({x,y,hit:false});
+        }
+        if(col)continue;
+        pts.forEach(p=>occ.add(p.x+','+p.y));
+        ships.push({len:L,hor:true,pts,name:SHIPTYPES[L],sunk:false,k});
+        placed=true;
+      }
+      if(!placed)ok=false;
+    });
+    if(ok)return ships;
+  }
+}
+function buildPropTasks(ships,mode){
+  ships.forEach(ship=>{ship.pts[0].hit=true});
+  const tasks=[];
+  ships.forEach((ship,si)=>{
+    ship.pts.forEach((pt,pi)=>{
+      if(pi===0)return;
+      tasks.push({si,pi,x:pt.x,y:pt.y,k:ship.k,mode,letter:''});
+    });
+  });
+  shuffle(tasks);
+  tasks.forEach((t,i)=>{t.letter=LETTERS[i]});
+  return tasks;
+}
+
 /* ---------- State ---------- */
 let st={name:''};
 function newGame(){
   st={name:st.name,lvl:0,task:0,miss:0,hits:0,attempts:0,tries:0,busy:false,start:Date.now(),sel:null,
-      levels:LEVELS.map(L=>{const ships=placeShips(L.range,L.ships);return {ships,tasks:buildTasks(ships,L.mode)}})};
+      levels:LEVELS.map(L=>{const prop=L.mode.startsWith('prop');const ships=prop?placePropShips(L.ships):placeShips(L.range,L.ships);const tasks=prop?buildPropTasks(ships,L.mode):buildTasks(ships,L.mode);return{ships,tasks}})};
   renderZones();updateStats();
 }
 const curL=()=>st.levels[st.lvl], cur=()=>curL().tasks[st.task];
@@ -309,7 +356,7 @@ function drawShip(s){
 /* ---------- Flow ---------- */
 function showLevelIntro(){
   const L=LEVELS[st.lvl];
-  $('lvlKicker').textContent=`Zon ${st.lvl+1} av 5`;$('lvlTitle').textContent=L.name.split('– ')[1];
+  $('lvlKicker').textContent=`Zon ${st.lvl+1} av ${LEVELS.length}`;$('lvlTitle').textContent=L.name.split('– ')[1];
   $('lvlText').innerHTML=L.intro+`<br><br><span style="font-family:var(--mono);color:var(--muted)">Fiendeskepp i zonen: ${L.ships.map(n=>SHIPTYPES[n]+' ('+n+')').join(', ')}</span>`;
   $('lvlBtn').textContent='Gå in i zonen';
   $('lvlBtn').onclick=()=>{$('lvlOv').classList.add('hidden');startLevel()};
@@ -336,6 +383,36 @@ function loadTask(){
     $('fireBtn').onclick=submitRead;
     ['inX','inY'].forEach(id=>$(id).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();(id==='inX'&&$('inY').value==='')?$('inY').focus():submitRead()}}));
     setTimeout(()=>$('inX').focus(),50);
+  }else if(p.mode==='prop-read'){
+    const ship=curL().ships[p.si];
+    ship.pts.forEach(pt=>{
+      if(!pt.hit)return;
+      const g=el('g',{transform:`translate(${sx(pt.x)},${sy(pt.y)})`},layers.target);
+      el('circle',{r:8,fill:'none',stroke:'#f2c14e','stroke-width':2},g);
+      el('circle',{r:4,fill:'#f2c14e'},g);
+      const tl=el('text',{x:11,y:-9,fill:'#f2c14e','font-size':13,'font-weight':'bold','font-family':'Consolas,Menlo,monospace'},g);
+      tl.textContent=`(${fmt(pt.x)}, ${fmt(pt.y)})`;
+    });
+    sfx.ping();
+    $('taskText').innerHTML=`<b>Kontakt ${p.letter}:</b> kända positioner markerade (gult).<br>Regeln: <b>y = ${p.k} × x</b>. Ange koordinaten för x = <b>${fmt(p.x)}</b>.`;
+    c.innerHTML=`<div class="inputs"><span class="lab">${p.letter}:</span><span class="p">(</span><label><input id="inX" type="text" value="${p.x}" readonly style="opacity:.65"><span class="xy">x</span></label><span class="p">,</span><label><input id="inY" type="text" autocomplete="off"><span class="xy">y</span></label><span class="p">)</span></div><button class="btn fire" id="fireBtn">Avfyra</button>`;
+    $('fireBtn').onclick=submitRead;
+    $('inY').addEventListener('keydown',e=>{if(e.key==='Enter')submitRead()});
+    setTimeout(()=>$('inY').focus(),50);
+  }else if(p.mode==='prop-plot'){
+    const ship=curL().ships[p.si];
+    ship.pts.forEach(pt=>{
+      if(!pt.hit)return;
+      const g=el('g',{transform:`translate(${sx(pt.x)},${sy(pt.y)})`},layers.target);
+      el('circle',{r:8,fill:'none',stroke:'#f2c14e','stroke-width':2},g);
+      el('circle',{r:4,fill:'#f2c14e'},g);
+      const tl=el('text',{x:11,y:-9,fill:'#f2c14e','font-size':13,'font-weight':'bold','font-family':'Consolas,Menlo,monospace'},g);
+      tl.textContent=`(${fmt(pt.x)}, ${fmt(pt.y)})`;
+    });
+    sfx.ping();
+    $('taskText').innerHTML=`<b>Underrättelse ${p.letter}:</b> kända positioner markerade (gult).<br>Räkna ut k (k = y ÷ x) och klicka på koordinaten för x = <b>${fmt(p.x)}</b>.`;
+    c.innerHTML=`<button class="btn fire" id="fireBtn" disabled>Avfyra</button>`;
+    $('fireBtn').onclick=submitPlot;
   }else{
     $('taskText').innerHTML=`<b>Underrättelse ${p.letter}:</b> ett fiendeskepp har siktats vid<br><span class="coord">(${fmt(p.x)}, ${fmt(p.y)})</span><br>Klicka på punkten i sjökortet för att sikta.`;
     c.innerHTML=`<button class="btn fire" id="fireBtn" disabled>Avfyra</button>`;
@@ -348,7 +425,7 @@ function svgPoint(e){const pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY
 function toGrid(p){if(p.x<PAD-15||p.x>PAD+SIZE+15||p.y<PAD-15||p.y>PAD+SIZE+15)return null;
   const gx=Math.round(C.min+(p.x-PAD)/SIZE*(C.max-C.min)),gy=Math.round(C.min+(PAD+SIZE-p.y)/SIZE*(C.max-C.min));
   return {x:Math.max(C.min,Math.min(C.max,gx)),y:Math.max(C.min,Math.min(C.max,gy))}}
-const plotActive=()=>st.levels&&!st.busy&&cur()&&cur().mode==='plot'&&$('lvlOv').classList.contains('hidden');
+const plotActive=()=>st.levels&&!st.busy&&cur()&&(cur().mode==='plot'||cur().mode==='prop-plot')&&$('lvlOv').classList.contains('hidden');
 function reticle(x,y,color,parent,cls){const g=el('g',{transform:`translate(${x},${y})`},parent);const i=el('g',cls?{class:cls}:{},g);
   i.innerHTML=`<circle r="12" fill="none" stroke="${color}" stroke-width="2"/><path d="M-20 0H-7M7 0H20M0 -20V-7M0 7V20" stroke="${color}" stroke-width="2"/>`;return g}
 svg.addEventListener('mousemove',e=>{if(!plotActive())return;const g=toGrid(svgPoint(e));layers.hover.querySelectorAll('.hov').forEach(n=>n.remove());
@@ -371,13 +448,18 @@ function hint(ax,ay,tx,ty){
   if(ay===ty)return '<b>y stämmer.</b> Kontrollera x: räkna åt höger eller vänster från y-axeln.';
   return 'Börja i origo (0, 0). Gå först i sidled till x-värdet, sedan upp eller ner till y-värdet.';
 }
+function hintProp(ax,ay,tx,ty,k,kGiven){
+  if(ax!==tx)return`x-koordinaten ska vara <b>${fmt(tx)}</b> – sök längs x-axeln.`;
+  if(kGiven)return`Regeln: y = ${k} × x. Alltså y = ${k} × ${fmt(tx)} = <b>${fmt(ty)}</b>.`;
+  return`Referenspunkten ger k = y ÷ x. Med k känd: y = k × ${fmt(tx)} = <b>${fmt(ty)}</b>.`;
+}
 function check(x,y){
   const p=cur();st.busy=true;st.attempts++;
   const cx=Math.max(C.min,Math.min(C.max,x)),cy=Math.max(C.min,Math.min(C.max,y));
   const X=sx(cx),Y=sy(cy),hit=x===p.x&&y===p.y;
   layers.hover.innerHTML='';sfx.fire();
   reticle(X,Y,hit?'#ff7a3d':'#ff5a5f',layers.fx,'lock');
-  if(p.mode==='plot')$('fireBtn').disabled=true;
+  if(p.mode==='plot'||p.mode==='prop-plot')$('fireBtn').disabled=true;
   setTimeout(()=>{
     layers.fx.innerHTML='';
     if(hit){
@@ -401,10 +483,13 @@ function check(x,y){
       $('board').classList.remove('shake');void $('board').offsetWidth;$('board').classList.add('shake');
       const out=(x<C.min||x>C.max||y<C.min||y>C.max);
       const lead=out?`<b>Miss.</b> (${fmt(x)}, ${fmt(y)}) ligger utanför sjökortet.`:
-        p.mode==='read'?`<b>Miss.</b> Skottet landade på (${fmt(x)}, ${fmt(y)}). Där finns bara vatten.`:'<b>Miss.</b> Bara vatten där.';
-      showFb('bad',lead+' '+hint(x,y,p.x,p.y));
+        p.mode==='read'?`<b>Miss.</b> Skottet landade på (${fmt(x)}, ${fmt(y)}). Där finns bara vatten.`:
+        p.mode.startsWith('prop')?`<b>Miss.</b> Fel beräkning – försök igen.`:'<b>Miss.</b> Bara vatten där.';
+      const hintMsg=p.mode.startsWith('prop')?hintProp(x,y,p.x,p.y,p.k,p.mode==='prop-read'):hint(x,y,p.x,p.y);
+      showFb('bad',lead+' '+hintMsg);
       giveHelp(p);updateStats();st.busy=false;st.sel=null;
       if(p.mode==='read'){$('inX').select();$('inX').focus()}
+      if(p.mode==='prop-read'){$('inY').select();$('inY').focus()}
     }
   },450);
 }
@@ -421,6 +506,11 @@ function giveHelp(p){
     $('feedback').innerHTML+=`<br><small>Den gula linjen markerar x = ${fmt(p.x)}.</small>`;
   }
   if(p.mode==='plot'&&st.tries>=4)el('line',Object.assign({x1:sx(C.min),y1:sy(p.y),x2:sx(C.max),y2:sy(p.y)},d),layers.help);
+  if(p.mode.startsWith('prop')&&st.tries>=2){
+    const x2=Math.floor(10/p.k),y2=p.k*x2;
+    el('line',Object.assign({x1:sx(0),y1:sy(0),x2:sx(x2),y2:sy(y2)},d),layers.help);
+    $('feedback').innerHTML+=`<br><small>Den gula linjen visar y = ${p.k} × x.</small>`;
+  }
 }
 function showFb(type,html){const f=$('feedback');f.className='feedback '+type;f.innerHTML=html}
 function next(){
